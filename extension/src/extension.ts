@@ -839,7 +839,7 @@ async function runPatchForFinding(finding: Finding) {
 
   if (!res || !res.verified || !res.patch || !res.evidence) {
     const msg = res?.message || "Checks failed in sandbox.";
-    if (msg.includes("MISTRAL_API_KEY") || msg.includes("Invalid API Key")) {
+    if (msg.includes("MISTRAL_API_KEY") || msg.includes("GEMINI_API_KEY") || msg.includes("Invalid API Key")) {
       vscode.window.showErrorMessage(
         "Mistral API key is invalid or not configured. Please enter your valid key in the CodeWarden sidebar."
       );

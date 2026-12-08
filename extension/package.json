@@ -81,8 +81,8 @@
         },
         "securityGuard.model": {
           "type": "string",
-          "default": "",
-          "description": "Mistral model id. Empty = backend default (codestral-latest)."
+          "default": "codestral-latest",
+          "description": "Mistral model id. Default: codestral-latest."
         },
         "securityGuard.maxRetries": {
           "type": "number",

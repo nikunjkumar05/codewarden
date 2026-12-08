@@ -12,7 +12,9 @@ if env_path.exists():
         line = line.strip()
         if line and not line.startswith("#") and "=" in line:
             k, v = line.split("=", 1)
-            os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+            val = v.strip().strip('"').strip("'")
+            if val:
+                os.environ[k.strip()] = val
 
 from fastapi import FastAPI, HTTPException
 
@@ -30,10 +32,11 @@ app = FastAPI(title="CodeWarden")
 @app.get("/health")
 def health():
     docker = subprocess.run(["docker", "image", "inspect", IMAGE], capture_output=True).returncode == 0
+    has_key = bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("MISTRAL_API_KEY"))
     return {
         "backend": "ok",
         "sandbox_image_ready": docker,
-        "llm_configured": bool(os.environ.get("MISTRAL_API_KEY")),
+        "llm_configured": has_key,
     }
 
 
@@ -62,7 +65,12 @@ def scan_files(req: ScanRequest):
 @app.post("/patch", response_model=PatchResponse)
 def patch(req: PatchRequest):
     if req.api_key and req.api_key.strip():
-        os.environ["MISTRAL_API_KEY"] = req.api_key.strip().strip('"').strip("'")
+        clean_key = req.api_key.strip().strip('"').strip("'")
+        if clean_key.startswith("mstrl_"):
+            os.environ["MISTRAL_API_KEY"] = clean_key
+            os.environ.pop("GEMINI_API_KEY", None)
+        else:
+            os.environ["GEMINI_API_KEY"] = clean_key
     run = db.get_run(req.run_id)
     if not run:
         raise HTTPException(404, "Unknown run_id")

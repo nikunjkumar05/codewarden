@@ -1,9 +1,9 @@
 """Orchestrator: LangGraph state machine -- multi-agent patch pipeline.
 
 Agents (in order):
-  Planner agent  (planner.py)    -- analyses the finding, proposes a strategy
-  Patch agent    (patcher.py)    -- generates a candidate fix + regression test
-  Reviewer agent (reviewer.py)   -- independently critiques the patch (LLM)
+  Planner agent  (planner.py)    -- analyses the finding, proposes a strategy (Gemini LLM)
+  Patch agent    (patcher.py)    -- generates a candidate fix + regression test (Gemini LLM)
+  Reviewer agent (reviewer.py)   -- independently critiques the patch (Gemini LLM)
   Verifier      (verifier.py)    -- deterministic 7-check gate in Docker
 
 Flow:
@@ -31,9 +31,13 @@ Conditional edges after verify:
   verify retries remaining -> generate_patch (retry with feedback)
   no retries left          -> escalate
 """
+import time
 from typing import TypedDict
 
 import db
+
+# Delay between LLM calls to avoid 429 rate limits on free tier (seconds)
+LLM_COOLDOWN = int(__import__("os").environ.get("CODEWARDEN_LLM_COOLDOWN", "3"))
 from langgraph.graph import END, StateGraph
 from patcher import PatchError, generate_patch
 from planner import PlannerError, plan_fix
@@ -83,6 +87,7 @@ def planner_node(state: PipelineState) -> dict:
 
 def generate_patch_node(state: PipelineState) -> dict:
     """Call the Patch agent. On PatchError, set response and signal end."""
+    time.sleep(LLM_COOLDOWN)  # rate-limit cooldown
     finding = state["finding"]
     attempt = state.get("attempt", 0) + 1
     project_root = state["project_root"]
@@ -101,6 +106,7 @@ def generate_patch_node(state: PipelineState) -> dict:
 
 def review_node(state: PipelineState) -> dict:
     """Call the Reviewer agent to critique the generated patch."""
+    time.sleep(LLM_COOLDOWN)  # rate-limit cooldown
     finding = state["finding"]
     patch = state.get("patch")
     original = state["original"]

@@ -8,11 +8,7 @@ import os
 import time
 from pathlib import Path
 
-import httpx
-
 from schemas import Finding
-
-MISTRAL_URL = "https://api.mistral.ai/v1/chat/completions"
 
 SEVERITY_BY_CLASS = {
     "command_injection": "critical",
@@ -66,14 +62,17 @@ def triage(findings: list[Finding], project_root: str = "", model: str | None = 
 
 
 def llm_triage_pass(findings: list[Finding], project_root: str, model: str | None = None) -> None:
-    """Use Mistral to assess exploitability and filter false positives."""
-    key = os.environ.get("MISTRAL_API_KEY")
+    """Use Gemini to assess exploitability and filter false positives."""
+    from patcher import get_api_key, call_llm, PatchError
+    key = get_api_key()
     if not key:
         return  
 
-    model = model or os.environ.get("CODEWARDEN_MODEL", "codestral-latest")
+    model = model or os.environ.get("CODEWARDEN_MODEL", "gemini-2.5-flash")
 
-    for f in findings:
+    for idx, f in enumerate(findings):
+        if idx > 0:
+            time.sleep(1)  # rate-limit cooldown between triage calls
         try:
             file_path = Path(project_root) / f.file
             lines = file_path.read_text(encoding="utf-8").splitlines()
@@ -103,23 +102,7 @@ def llm_triage_pass(findings: list[Finding], project_root: str, model: str | Non
         }
 
         try:
-            for wait in (2, 5, 10, 0):
-                response = httpx.post(
-                    MISTRAL_URL,
-                    headers={"Authorization": f"Bearer {key}"},
-                    json=body,
-                    timeout=60,
-                )
-                if response.status_code != 429 or not wait:
-                    break
-                time.sleep(wait)
-
-            if response.status_code != 200:
-                continue
-
-            content = response.json()["choices"][0]["message"]["content"]
-            data = json.loads(content)
-
+            data = call_llm(body, model)
             if not data.get("is_real", True):
                 f.status = "dismissed"
                 f.triage_rationale = f"LLM triage: false positive — {data.get('rationale', '')}"
@@ -132,5 +115,5 @@ def llm_triage_pass(findings: list[Finding], project_root: str, model: str | Non
                 )
                 if exploitability == "high" and f.severity in ("low", "medium"):
                     f.severity = "high"
-        except (json.JSONDecodeError, KeyError, httpx.HTTPError, Exception):
+        except (PatchError, KeyError, Exception):
             continue  
